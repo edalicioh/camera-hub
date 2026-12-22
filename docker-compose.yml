@@ -3,11 +3,11 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: camera-hub:1.0.0
+    image: camera-hub:1.1.0
     container_name: camera-hub
     restart: unless-stopped
     # Bind strictly to loopback (127.0.0.1) so no ports are exposed to the internet or untrusted LAN clients.
-    # Home Assistant runs in host network mode and reaches rtsp://127.0.0.1:8554/fora directly.
+    # Home Assistant runs in host network mode and reaches rtsp://127.0.0.1:8554/<stream> directly.
     ports:
       - "127.0.0.1:1984:1984/tcp"
       - "127.0.0.1:8554:8554/tcp"
@@ -18,6 +18,8 @@ services:
     secrets:
       - fora_user
       - fora_pass
+      - garagem_user
+      - garagem_pass
     environment:
       - TZ=America/Sao_Paulo
     security_opt:
@@ -38,3 +40,7 @@ secrets:
     file: ./secrets/fora_user
   fora_pass:
     file: ./secrets/fora_pass
+  garagem_user:
+    file: ./secrets/garagem_user
+  garagem_pass:
+    file: ./secrets/garagem_pass

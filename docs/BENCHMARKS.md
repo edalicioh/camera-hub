@@ -44,4 +44,15 @@ Measured on host `edalicio` (`192.168.1.150`, x86_64 Linux / CasaOS) streaming *
   - Process list (`ps`): zero passwords exposed in command-line arguments.
   - Container logs (`docker logs`): `0` credential matches.
   - Host ports: bound exclusively to `127.0.0.1` (`1984`, `8554`, `8555`); zero internet exposure.
-  - Existing services: Home Assistant (`big-bear-home-assistant`) and camera Garagem (`192.168.1.89`) completely untouched.
+  - Existing services: Home Assistant (`big-bear-home-assistant`) untouched.
+
+## 5. Camera `garagem` (v1.1.0 — Technology IPC / Yoosee, `192.168.1.76`)
+
+| Check | Result |
+|---|---|
+| **RTSP MainStream (`rtsp://127.0.0.1:8554/garagem`, TCP)** | `hevc` (`Main`), `1920x1080`, `15 fps` + `pcm_alaw` `16 kHz` mono |
+| **RTSP SubStream (`rtsp://127.0.0.1:8554/garagem_sub`, TCP)** | `hevc`, `640x360`, `15 fps` |
+| **Snapshot JPEG (`http://127.0.0.1:1984/api/frame.jpeg?src=garagem`)** | HTTP `200 OK`, `309 KB`, `1920x1080` JPEG |
+| **Active streaming (native go2rtc, 0 extra processes)** | `2.33%` CPU · `19.96 MiB` RAM · `11` PIDs (`tini` + `go2rtc` only) |
+| **Idle after teardown (both cameras configured)** | `0.01%` CPU · `20.68 MiB` RAM · `0` orphans |
+| **Security check** | `secrets/garagem_{user,pass}` `0600` (gitignored), `0` credentials in `ps`, `docker logs`, or Git |

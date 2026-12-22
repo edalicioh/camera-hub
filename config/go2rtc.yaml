@@ -1,5 +1,7 @@
 # Camera Hub — go2rtc configuration
-# Stream: fora (V3-DP01, V380/NV LAN protocol, H.265/HEVC 1088x1080 @ 20fps, zero transcoding)
+# Streams:
+#   - fora: V3-DP01 (V380/NV LAN protocol, H.265/HEVC 1088x1080 @ 20fps, zero transcoding)
+#   - garagem / garagem_sub: Technology IPC / Yoosee (ONVIF/RTSP over UDP -> RTSP TCP copy)
 
 api:
   listen: ":1984"
@@ -16,7 +18,15 @@ log:
   rtsp: info
 
 streams:
-  # Primary stream: on-demand, zero transcode (HEVC Annex-B -> MPEG-TS copy -> RTSP/WebRTC/MSE)
-  # v380-stream spawns FFmpeg directly with PR_SET_PDEATHSIG so zero orphan processes can leak on teardown.
+  # Camera Fora (V3-DP01): on-demand, zero transcode (HEVC Annex-B -> MPEG-TS copy)
   fora:
     - "exec:/usr/local/bin/v380-stream --host 192.168.1.92 --port 8800 --device-id 79722716 --user-file /run/secrets/fora_user --pass-file /run/secrets/fora_pass --fps 20 --quality hd --mode on-demand --remux mpegts --codec hevc"
+
+  # Camera Garagem (Technology IPC / Yoosee, MAC fc:37:6d:93:57:37): MainStream 1920x1080 HEVC + G.711 A-law
+  # Credentials are injected at runtime from /run/secrets/garagem_{user,pass}
+  garagem:
+    - "rtsp://${GARAGEM_USER}:${GARAGEM_PASS}@192.168.1.76:554/onvif1#backchannel=0"
+
+  # Camera Garagem SubStream (low-bitrate 640x360)
+  garagem_sub:
+    - "rtsp://${GARAGEM_USER}:${GARAGEM_PASS}@192.168.1.76:554/onvif2#backchannel=0"

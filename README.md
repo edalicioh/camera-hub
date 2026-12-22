@@ -61,14 +61,15 @@ camera-hub/
    docker compose up -d
    ```
 
-4. **Verify health and stream**:
+4. **Verify health and streams**:
    ```bash
    docker ps --filter name=camera-hub
    curl -s http://127.0.0.1:1984/api/streams
    ```
-   - **RTSP stream:** `rtsp://127.0.0.1:8554/fora`
+   - **Câmera Fora (V3-DP01, HEVC 1088x1080 @ 20fps):** `rtsp://127.0.0.1:8554/fora` · snapshot `http://127.0.0.1:1984/api/frame.jpeg?src=fora`
+   - **Câmera Garagem (Yoosee/ONVIF, HEVC 1920x1080 @ 15fps + G.711 A-law):** `rtsp://127.0.0.1:8554/garagem` · snapshot `http://127.0.0.1:1984/api/frame.jpeg?src=garagem`
+   - **Câmera Garagem SubStream (HEVC 640x360 @ 15fps):** `rtsp://127.0.0.1:8554/garagem_sub`
    - **go2rtc Web UI (local):** `http://127.0.0.1:1984/`
-   - **Direct stream player (local):** `http://127.0.0.1:1984/stream.html?src=fora`
 
 ## Adding More Cameras Later (Modular Design)
 

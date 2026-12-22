@@ -12,8 +12,12 @@ RUN make && strip v380-stream
 FROM alexxit/go2rtc:1.9.9
 
 COPY --from=builder /build/v380-stream /usr/local/bin/v380-stream
+COPY scripts/entrypoint.sh /usr/local/bin/entrypoint.sh
 
-RUN chmod 0755 /usr/local/bin/v380-stream
+RUN chmod 0755 /usr/local/bin/v380-stream /usr/local/bin/entrypoint.sh
+
+ENTRYPOINT ["/sbin/tini", "--", "/usr/local/bin/entrypoint.sh"]
+CMD ["-config", "/config/go2rtc.yaml"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD wget -q -T 3 -O /dev/null http://127.0.0.1:1984/api || exit 1
