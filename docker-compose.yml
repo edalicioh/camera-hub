@@ -1,0 +1,40 @@
+services:
+  camera-hub:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: camera-hub:1.0.0
+    container_name: camera-hub
+    restart: unless-stopped
+    # Bind strictly to loopback (127.0.0.1) so no ports are exposed to the internet or untrusted LAN clients.
+    # Home Assistant runs in host network mode and reaches rtsp://127.0.0.1:8554/fora directly.
+    ports:
+      - "127.0.0.1:1984:1984/tcp"
+      - "127.0.0.1:8554:8554/tcp"
+      - "127.0.0.1:8555:8555/tcp"
+      - "127.0.0.1:8555:8555/udp"
+    volumes:
+      - ./config/go2rtc.yaml:/config/go2rtc.yaml:ro
+    secrets:
+      - fora_user
+      - fora_pass
+    environment:
+      - TZ=America/Sao_Paulo
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "1.0"
+
+secrets:
+  fora_user:
+    file: ./secrets/fora_user
+  fora_pass:
+    file: ./secrets/fora_pass

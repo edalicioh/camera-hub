@@ -1,0 +1,20 @@
+# Camera Hub — Example go2rtc configuration (safe to version control)
+
+api:
+  listen: ":1984"
+
+rtsp:
+  listen: ":8554"
+
+webrtc:
+  listen: ":8555"
+
+log:
+  level: info
+  exec: info
+  rtsp: info
+
+streams:
+  # Replace IP and Device ID with your camera values; credentials are loaded from /run/secrets/*
+  fora:
+    - "exec:/usr/local/bin/v380-stream --host 192.168.1.92 --port 8800 --device-id 79722716 --user-file /run/secrets/fora_user --pass-file /run/secrets/fora_pass --fps 20 --quality hd --mode on-demand --remux mpegts --codec hevc"

@@ -1,0 +1,18 @@
+# Secrets and local credentials (NEVER commit)
+secrets/*
+!secrets/README.md
+.env
+*.secret
+*.pass
+*.key
+
+# Build artifacts
+src/v380-stream/*.o
+src/v380-stream/v380-stream
+
+# Temporary captures and logs
+*.h264
+*.hevc
+*.mp4
+*.jpg
+*.log

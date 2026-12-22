@@ -1,0 +1,10 @@
+secrets/
+.git/
+docs/
+README.md
+*.o
+*.h264
+*.hevc
+*.mp4
+*.jpg
+*.log
