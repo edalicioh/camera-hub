@@ -8,7 +8,7 @@
 set -eu
 
 CONF="/config/rclone/rclone.conf"
-REMOTE="${DVR_RCLONE_REMOTE:-gdrive:camera-hub-dvr}"
+REMOTE="${DVR_RCLONE_REMOTE:-camera-hub-rclone:camera-hub-dvr}"
 REMOTE_NAME="${REMOTE%%:*}"
 SYNC_INTERVAL="${DVR_CLOUD_SYNC_INTERVAL:-300}"
 MAX_DAYS="${DVR_CLOUD_MAX_DAYS:-15}"
@@ -52,7 +52,9 @@ if [ "$STOP" -ne 0 ]; then
     exit 0
 fi
 
-log "Remote '${REMOTE_NAME}:' detected! Starting internal read-only HTTP server on :8081..."
+log "Remote '${REMOTE_NAME}:' detected! Ensuring destination folder exists and starting internal HTTP :8081..."
+rclone --config "$CONF" mkdir "$REMOTE" --contimeout 15s --timeout 30s || true
+
 rclone --config "$CONF" serve http "$REMOTE" \
     --addr :8081 \
     --read-only \
@@ -79,8 +81,15 @@ while [ "$STOP" -eq 0 ]; do
             --min-age "$MIN_AGE" \
             --include "*.mp4" \
             --transfers 2 \
+            --drive-chunk-size 16M \
             --bwlimit "$BWLIMIT" \
-            --stats 0 || log "WARN: rclone copy returned non-zero (will retry)"
+            --contimeout 15s \
+            --timeout 60s \
+            --retries 2 \
+            --low-level-retries 3 \
+            --stats 60s \
+            --stats-one-line \
+            -v || log "WARN: rclone copy returned non-zero (will retry)"
     fi
 
     NOW="$(date +%s)"
@@ -88,8 +97,10 @@ while [ "$STOP" -eq 0 ]; do
         log "Pruning cloud segments older than ${MAX_DAYS}d on ${REMOTE}..."
         rclone --config "$CONF" delete "$REMOTE" \
             --min-age "${MAX_DAYS}d" \
-            --include "*.mp4" || log "WARN: rclone delete returned non-zero"
-        rclone --config "$CONF" rmdirs "$REMOTE" --leave-root || true
+            --include "*.mp4" \
+            --contimeout 15s \
+            --timeout 60s || log "WARN: rclone delete returned non-zero"
+        rclone --config "$CONF" rmdirs "$REMOTE" --leave-root --contimeout 15s --timeout 60s || true
         LAST_PRUNE="$NOW"
     fi
 
