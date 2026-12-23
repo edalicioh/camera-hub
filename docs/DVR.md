@@ -8,7 +8,7 @@ Camera Hub records both cameras 24/7 using a two-tier modular architecture:
    - Circular FIFO retention: **`3 days`** / **`32 GB`** cap (90% hysteresis, protects active files modified within the last 90 seconds).
    - Serves the offline **DVR Web UI** on **`http://192.168.1.150:8580`** (LAN-only, never expose port `8580` to the internet).
 
-2. **Cloud Archive Tier (`camera-hub-rclone` → `gdrive:camera-hub-dvr`):**
+2. **Cloud Archive Tier (`camera-hub-rclone` → `camera-hub-rclone:camera-hub-dvr`):**
    - Runs in an isolated `rclone/rclone:1.76.1` container with **0 host ports**, read-only `/recordings:ro`, and shares the single rclone configuration directory `/mnt/Storage/projetos/edalicio/rclone/config`.
    - Every **5 minutes**: uploads closed `.mp4` segments (`--min-age 6m`, `--bwlimit 2M`).
    - Every **60 minutes**: deletes remote `.mp4` segments older than **`15 days`** and prunes empty folders.

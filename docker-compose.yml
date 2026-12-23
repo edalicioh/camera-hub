@@ -90,7 +90,7 @@ services:
       - TZ=America/Sao_Paulo
       - HOME=/config
       - XDG_CONFIG_HOME=/config
-      - DVR_RCLONE_REMOTE=gdrive:camera-hub-dvr
+      - DVR_RCLONE_REMOTE=camera-hub-rclone:camera-hub-dvr
       - DVR_CLOUD_MAX_DAYS=15
       - DVR_CLOUD_SYNC_INTERVAL=300
       - DVR_CLOUD_BWLIMIT=2M
