@@ -102,14 +102,64 @@ struct Config {
     std::string remux = "raw";       // raw | mpegts | rtsp
     std::string codec = "hevc";      // hevc | h264 (used when remux != raw)
     std::string rtspOut;             // required when remux == rtsp
+    bool enableAudio = false;        // decode 0x16 IMA ADPCM 8kHz mono and mux AAC
 };
 
 int g_outFd = STDOUT_FILENO;
+int g_audioFd = -1;
 pid_t g_remuxPid = -1;
+
+// Standard IMA ADPCM tables (for V380 legacy 0x16 8kHz mono audio blocks)
+static const int kImaStepTable[89] = {
+    7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31,
+    34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143,
+    157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544,
+    598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707,
+    1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871,
+    5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899,
+    15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767
+};
+
+static const int kImaIndexTable[16] = {
+    -1, -1, -1, -1, 2, 4, 6, 8,
+    -1, -1, -1, -1, 2, 4, 6, 8
+};
+
+// Decode one V380 0x16 IMA ADPCM block (4-byte header + nibbles) into s16le PCM
+static void decodeImaAdpcmBlock(const uint8_t* block, size_t len, std::vector<int16_t>& outPcm) {
+    outPcm.clear();
+    if (len <= 4) return;
+    int pred = static_cast<int16_t>(static_cast<uint16_t>(block[0]) | (static_cast<uint16_t>(block[1]) << 8));
+    int idx = static_cast<int>(block[2]);
+    if (idx < 0 || idx > 88) idx = 0;
+
+    outPcm.reserve(1 + (len - 4) * 2);
+    outPcm.push_back(static_cast<int16_t>(pred));
+
+    for (size_t i = 4; i < len; i++) {
+        uint8_t b = block[i];
+        for (int nib = 0; nib < 2; nib++) {
+            int code = nib ? ((b >> 4) & 0x0f) : (b & 0x0f);
+            int step = kImaStepTable[idx];
+            int diff = step >> 3;
+            if (code & 4) diff += step;
+            if (code & 2) diff += step >> 1;
+            if (code & 1) diff += step >> 2;
+            pred += (code & 8) ? -diff : diff;
+            if (pred > 32767) pred = 32767;
+            if (pred < -32768) pred = -32768;
+            idx += kImaIndexTable[code];
+            if (idx < 0) idx = 0;
+            if (idx > 88) idx = 88;
+            outPcm.push_back(static_cast<int16_t>(pred));
+        }
+    }
+}
 
 bool startRemuxChild(const Config& cfg) {
     if (cfg.remux == "raw") {
         g_outFd = STDOUT_FILENO;
+        g_audioFd = -1;
         return true;
     }
 
@@ -119,12 +169,26 @@ bool startRemuxChild(const Config& cfg) {
         return false;
     }
 
+    int afd[2] = {-1, -1};
+    if (cfg.enableAudio) {
+        if (::pipe(afd) != 0) {
+            logMsg(LogLevel::Error, "audio pipe() failed: %s", std::strerror(errno));
+            ::close(pfd[0]);
+            ::close(pfd[1]);
+            return false;
+        }
+    }
+
     pid_t parentPid = ::getpid();
     pid_t pid = ::fork();
     if (pid < 0) {
         logMsg(LogLevel::Error, "fork() failed: %s", std::strerror(errno));
         ::close(pfd[0]);
         ::close(pfd[1]);
+        if (cfg.enableAudio) {
+            ::close(afd[0]);
+            ::close(afd[1]);
+        }
         return false;
     }
 
@@ -138,6 +202,14 @@ bool startRemuxChild(const Config& cfg) {
         ::dup2(pfd[0], STDIN_FILENO);
         ::close(pfd[0]);
         ::close(pfd[1]);
+
+        if (cfg.enableAudio) {
+            if (afd[0] != 3) {
+                ::dup2(afd[0], 3);
+                ::close(afd[0]);
+            }
+            ::close(afd[1]);
+        }
 
         std::string fpsStr = std::to_string(cfg.requestFps);
         std::vector<const char*> args;
@@ -155,8 +227,35 @@ bool startRemuxChild(const Config& cfg) {
         args.push_back(fpsStr.c_str());
         args.push_back("-i");
         args.push_back("pipe:0");
-        args.push_back("-c:v");
-        args.push_back("copy");
+        if (cfg.enableAudio) {
+            args.push_back("-thread_queue_size");
+            args.push_back("256");
+            args.push_back("-f");
+            args.push_back("s16le");
+            args.push_back("-ar");
+            args.push_back("8000");
+            args.push_back("-ac");
+            args.push_back("1");
+            args.push_back("-i");
+            args.push_back("pipe:3");
+            args.push_back("-map");
+            args.push_back("0:v:0");
+            args.push_back("-map");
+            args.push_back("1:a:0");
+            args.push_back("-c:v");
+            args.push_back("copy");
+            args.push_back("-c:a");
+            args.push_back("aac");
+            args.push_back("-b:a");
+            args.push_back("32k");
+            args.push_back("-ar");
+            args.push_back("8000");
+            args.push_back("-ac");
+            args.push_back("1");
+        } else {
+            args.push_back("-c:v");
+            args.push_back("copy");
+        }
         if (cfg.remux == "rtsp") {
             args.push_back("-f");
             args.push_back("rtsp");
@@ -175,8 +274,17 @@ bool startRemuxChild(const Config& cfg) {
         ::_exit(127);
     }
 
-    // Parent: close read end and release STDOUT_FILENO so only ffmpeg owns go2rtc's stdout pipe
+    // Parent: close read ends and release STDOUT_FILENO so only ffmpeg owns go2rtc's stdout pipe
     ::close(pfd[0]);
+    if (cfg.enableAudio) {
+        ::close(afd[0]);
+        // Non-blocking write on audio pipe prevents any dual-pipe deadlock during FFmpeg probe
+        int aflags = ::fcntl(afd[1], F_GETFL, 0);
+        if (aflags >= 0) {
+            ::fcntl(afd[1], F_SETFL, aflags | O_NONBLOCK);
+        }
+        g_audioFd = afd[1];
+    }
     int devnull = ::open("/dev/null", O_WRONLY);
     if (devnull >= 0) {
         ::dup2(devnull, STDOUT_FILENO);
@@ -184,12 +292,16 @@ bool startRemuxChild(const Config& cfg) {
     }
     g_outFd = pfd[1];
     g_remuxPid = pid;
-    logMsg(LogLevel::Info, "Started embedded FFmpeg remux child (pid=%d format=%s codec=%s)",
-           static_cast<int>(pid), cfg.remux.c_str(), cfg.codec.c_str());
+    logMsg(LogLevel::Info, "Started embedded FFmpeg remux child (pid=%d format=%s codec=%s audio=%s)",
+           static_cast<int>(pid), cfg.remux.c_str(), cfg.codec.c_str(), cfg.enableAudio ? "aac" : "off");
     return true;
 }
 
 void stopRemuxChild() {
+    if (g_audioFd >= 0) {
+        ::close(g_audioFd);
+        g_audioFd = -1;
+    }
     if (g_remuxPid > 0) {
         if (g_outFd != STDOUT_FILENO && g_outFd >= 0) {
             ::close(g_outFd);
@@ -758,7 +870,7 @@ SessionResult runStreamSession(const Config& cfg, bool& hadHealthyVideo) {
 
     uint8_t req301[256] = {0};
     int32_t c301 = 301;
-    uint32_t audSel = 0x1000;
+    uint32_t audSel = cfg.enableAudio ? 0x1001U : 0x1000U;
     std::memcpy(req301 + 0, &c301, 4);
     std::memcpy(req301 + 4, &cfg.deviceId, 4);
     std::memcpy(req301 + 12, &cfg.requestFps, 2);
@@ -818,11 +930,22 @@ SessionResult runStreamSession(const Config& cfg, bool& hadHealthyVideo) {
         return g_stop ? SessionResult::GracefulStop : SessionResult::TransientError;
     }
 
+    if (cfg.enableAudio) {
+        // Explicit sound-enable frame (0x1001 = audio on) matching official V380 app
+        const uint8_t sndOn[16] = {0x01, 0x21, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                                   0x01, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+        mediaSock.sendAll(sndOn, sizeof(sndOn), 2);
+    }
+
     BufferedReader reader(mediaSock, cfg.readTimeoutSec);
     std::vector<uint8_t> payload;
     std::vector<uint8_t> vframe;
+    std::vector<uint8_t> aframe;
+    std::vector<int16_t> pcmBuf;
     payload.reserve(1024);
     vframe.reserve(131072);
+    aframe.reserve(1024);
+    pcmBuf.reserve(1024);
 
     bool waitingForKeyFrame = true;
     bool loggedCodec = false;
@@ -890,7 +1013,27 @@ SessionResult runStreamSession(const Config& cfg, bool& hadHealthyVideo) {
 
         bool isKey = false, isHevcHint = false;
         if (!isVideoFrameType(type, isKey, isHevcHint)) {
-            // Drain non-video (audio 0x16/0x1a, control 0x5b) cleanly without touching stdout
+            if (cfg.enableAudio && g_audioFd >= 0 && type == 0x16) {
+                if (curFrame == 0) aframe.clear();
+                if (aframe.size() + len <= 4096) {
+                    aframe.insert(aframe.end(), payload.begin(), payload.end());
+                }
+                if (curFrame == totalFrame - 1 && !waitingForKeyFrame && aframe.size() > 20) {
+                    decodeImaAdpcmBlock(aframe.data() + 16, aframe.size() - 16, pcmBuf);
+                    if (!pcmBuf.empty()) {
+                        const uint8_t* p = reinterpret_cast<const uint8_t*>(pcmBuf.data());
+                        size_t bytes = pcmBuf.size() * sizeof(int16_t);
+                        ssize_t nw = ::write(g_audioFd, p, bytes);
+                        if (nw < 0 && errno == EPIPE) {
+                            logMsg(LogLevel::Info, "Audio pipe closed (EPIPE); exiting cleanly");
+                            return SessionResult::ConsumerClosed;
+                        }
+                    }
+                    aframe.clear();
+                } else if (curFrame == totalFrame - 1) {
+                    aframe.clear();
+                }
+            }
             continue;
         }
 
@@ -1005,6 +1148,7 @@ void printUsage() {
         "  --max-retries <n>         Max reconnect attempts, 0=infinite (default: 0)\n"
         "  --remux <raw|mpegts|rtsp> Output packaging: raw Annex-B or FFmpeg copy remux (default: raw)\n"
         "  --codec <hevc|h264>       Input codec hint for FFmpeg remux (default: hevc)\n"
+        "  --audio                   Decode V380 0x16 IMA ADPCM 8kHz audio and mux AAC (requires --remux)\n"
         "  --rtsp-out <url>          Destination RTSP URL when --remux rtsp\n"
         "  --log-level <error|warn|info|debug> Log verbosity on stderr (default: info)\n");
 }
@@ -1060,6 +1204,7 @@ int main(int argc, char* argv[]) {
         else if (a == "--max-retries") cfg.maxRetries = std::max(0, std::atoi(needVal("--max-retries")));
         else if (a == "--remux") cfg.remux = needVal("--remux");
         else if (a == "--codec") cfg.codec = needVal("--codec");
+        else if (a == "--audio") cfg.enableAudio = true;
         else if (a == "--rtsp-out") cfg.rtspOut = needVal("--rtsp-out");
         else if (a == "--log-level") {
             std::string lv = needVal("--log-level");

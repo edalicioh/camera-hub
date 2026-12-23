@@ -18,9 +18,9 @@ log:
   rtsp: info
 
 streams:
-  # Camera Fora (V3-DP01): zero transcode (HEVC Annex-B -> MPEG-TS copy), continuous reconnect for 24/7 DVR
+  # Camera Fora (V3-DP01): zero video transcode (HEVC copy + IMA ADPCM->AAC audio), continuous reconnect for 24/7 DVR
   fora:
-    - "exec:/usr/local/bin/v380-stream --host 192.168.1.92 --port 8800 --device-id 79722716 --user-file /run/secrets/fora_user --pass-file /run/secrets/fora_pass --fps 20 --quality hd --mode continuous --remux mpegts --codec hevc"
+    - "exec:/usr/local/bin/v380-stream --host 192.168.1.92 --port 8800 --device-id 79722716 --user-file /run/secrets/fora_user --pass-file /run/secrets/fora_pass --fps 20 --quality hd --mode continuous --remux mpegts --codec hevc --audio"
 
   # Camera Garagem (Technology IPC / Yoosee, MAC fc:37:6d:93:57:37): MainStream 1920x1080 HEVC + G.711 A-law
   # Credentials are injected at runtime from /run/secrets/garagem_{user,pass}

@@ -246,6 +246,14 @@ class RecorderWorker(threading.Thread):
                 "-ar", "16000",
                 "-ac", "1",
             ]
+        elif self.audio == "copy":
+            cmd += [
+                "-map", "0:v:0",
+                "-map", "0:a:0?",
+                "-c:v", "copy",
+                "-tag:v", "hvc1",
+                "-c:a", "copy",
+            ]
         else:
             cmd += [
                 "-map", "0:v:0",
@@ -642,6 +650,61 @@ class DVRHTTPHandler(BaseHTTPRequestHandler):
             log("WARN", f"Cloud proxy error for {cam}/{day}/{filename}: {exc}")
             self._send_error_json(HTTPStatus.BAD_GATEWAY, "Cloud backend unreachable")
 
+    def _stream_stamped_mp4(self, src_input: str, cam: str, day: str, filename: str) -> None:
+        # Compute local epoch timestamp for segment start (respects container TZ)
+        hh, mm, ss = [int(x) for x in filename[:-4].split("-")]
+        y, mo, d = [int(x) for x in day.split("-")]
+        start_dt = datetime.datetime(y, mo, d, hh, mm, ss)
+        start_epoch = int(time.mktime(start_dt.timetuple()))
+        label = cam.upper()
+        font = "/usr/share/fonts/dejavu/DejaVuSansMono-Bold.ttf"
+        drawtext = (
+            f"drawtext=fontfile={font}:"
+            f"text='{label} %{{pts\\:localtime\\:{start_epoch}\\:%d/%m/%Y %H\\\\\\:%M\\\\\\:%S}}':"
+            f"x=20:y=20:fontsize=28:fontcolor=white:"
+            f"box=1:boxcolor=black@0.55:boxborderw=8"
+        )
+        cmd = [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel", "error",
+            "-i", src_input,
+            "-vf", drawtext,
+            "-c:v", "libx264",
+            "-preset", "ultrafast",
+            "-crf", "24",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "copy",
+            "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+            "-f", "mp4",
+            "pipe:1",
+        ]
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        dl_name = f"{cam}_{day}_{filename[:-4]}_com_hora.mp4"
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Content-Disposition", f'attachment; filename="{dl_name}"')
+        self.send_header("Transfer-Encoding", "chunked")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            assert proc.stdout is not None
+            while True:
+                chunk = proc.stdout.read(32768)
+                if not chunk:
+                    break
+                self.wfile.write(f"{len(chunk):x}\r\n".encode("ascii") + chunk + b"\r\n")
+            self.wfile.write(b"0\r\n\r\n")
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except Exception:
+                    proc.kill()
+
     def _stream_h264_compat(self, src_input: str) -> None:
         cmd = [
             "ffmpeg",
@@ -835,6 +898,27 @@ class DVRHTTPHandler(BaseHTTPRequestHandler):
                 self._serve_local_mp4(target, download=download)
             else:
                 self._proxy_cloud_mp4(cam, day, filename, download=download)
+            return
+
+        if path.startswith("/api/download-stamped/"):
+            parts = path[len("/api/download-stamped/"):].strip("/").split("/")
+            if len(parts) != 3:
+                self._send_error_json(HTTPStatus.BAD_REQUEST, "Invalid path")
+                return
+            cam, day, filename = parts
+            if cam not in STATE.camera_names:
+                self._send_error_json(HTTPStatus.BAD_REQUEST, "Invalid camera")
+                return
+            target = safe_segment_path(cam, day, filename)
+            if target is None:
+                self._send_error_json(HTTPStatus.BAD_REQUEST, "Invalid segment path")
+                return
+            if target.is_file():
+                self._stream_stamped_mp4(str(target), cam, day, filename)
+            elif STATE.cloud.check_online():
+                self._stream_stamped_mp4(f"{STATE.cloud.base_url}/{cam}/{day}/{filename}", cam, day, filename)
+            else:
+                self._send_error_json(HTTPStatus.NOT_FOUND, "Segment not found")
             return
 
         if path.startswith("/api/play-h264/"):

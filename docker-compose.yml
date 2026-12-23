@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: camera-hub:1.1.0
+    image: camera-hub:1.2.0
     container_name: camera-hub
     restart: unless-stopped
     # Bind strictly to loopback (127.0.0.1) so no ports are exposed to the internet or untrusted LAN clients.
@@ -39,7 +39,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.dvr
-    image: camera-hub-dvr:1.0.0
+    image: camera-hub-dvr:1.1.0
     container_name: camera-hub-dvr
     restart: unless-stopped
     user: "1000:1000"
@@ -53,7 +53,7 @@ services:
       - /mnt/Storage/camera-hub-dvr:/recordings
     environment:
       - TZ=America/Sao_Paulo
-      - DVR_CAMERAS=fora|rtsp://camera-hub:8554/fora|noaudio,garagem|rtsp://camera-hub:8554/garagem|aac
+      - DVR_CAMERAS=fora|rtsp://camera-hub:8554/fora|copy,garagem|rtsp://camera-hub:8554/garagem|aac
       - DVR_SEGMENT_SECONDS=300
       - DVR_LOCAL_MAX_DAYS=3
       - DVR_LOCAL_MAX_GB=32

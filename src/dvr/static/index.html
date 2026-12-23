@@ -99,6 +99,23 @@
     justify-content: center;
   }
   video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+  .osd-clock {
+    position: absolute;
+    top: 12px;
+    left: 14px;
+    padding: 5px 10px;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.62);
+    color: #fff;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.92rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    pointer-events: none;
+    z-index: 4;
+    display: none;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.9);
+  }
   .video-empty { color: var(--muted); font-size: 0.95rem; text-align: center; padding: 24px; }
   .player-bar {
     display: flex;
@@ -224,6 +241,7 @@
 
   <section class="player-card">
     <div class="video-wrap">
+      <div class="osd-clock" id="osdClock"></div>
       <video id="video" controls playsinline preload="metadata" style="display:none"></video>
       <div class="video-empty" id="videoEmpty">Selecione um segmento na linha do tempo abaixo para assistir.</div>
     </div>
@@ -242,8 +260,10 @@
           <option value="2">2x</option>
           <option value="4">4x</option>
         </select>
+        <button class="secondary active" id="osdBtn" title="Mostrar/ocultar marca d'água de data/hora">⏱ Hora</button>
         <button class="secondary" id="h264Btn" title="Transcodificar sob demanda para H.264">Modo H.264</button>
         <button class="secondary" id="dlBtn">⬇ Baixar MP4</button>
+        <button class="secondary" id="dlStampBtn" title="Baixar MP4 com data e hora gravadas no vídeo">⏱ Baixar c/ Hora</button>
       </div>
     </div>
   </section>
@@ -276,10 +296,29 @@ const state = {
   segIdx: -1,
   segSeconds: 300,
   compatH264: false,
+  showOsd: true,
 };
 
 const $ = (id) => document.getElementById(id);
 const video = $("video");
+
+function pad2(n) { return String(n).padStart(2, "0"); }
+
+function updateOsdClock() {
+  const el = $("osdClock");
+  if (!state.showOsd || state.segIdx < 0 || !state.day) {
+    el.style.display = "none";
+    return;
+  }
+  const seg = state.segments[state.segIdx];
+  const [y, mo, d] = state.day.split("-").map(Number);
+  const totalSec = seg.start_sec + Math.floor(video.currentTime || 0);
+  const dt = new Date(y, mo - 1, d, 0, 0, totalSec);
+  const str = `${pad2(dt.getDate())}/${pad2(dt.getMonth() + 1)}/${dt.getFullYear()} ` +
+              `${pad2(dt.getHours())}:${pad2(dt.getMinutes())}:${pad2(dt.getSeconds())}`;
+  el.textContent = `${state.cam.toUpperCase()} · ${str}`;
+  el.style.display = "block";
+}
 
 function fmtBytes(b) {
   if (!b) return "Drive";
@@ -418,8 +457,13 @@ function playSegment(idx, autoplay) {
   $("nowPlaying").textContent = `${state.cam.toUpperCase()} — ${state.day} às ${seg.time}`;
   $("nowSub").textContent = `${seg.filename} · ${fmtBytes(seg.size_bytes)} · ${state.compatH264 ? "Transcode H.264" : "Original HEVC"}`;
   $("h264Btn").className = state.compatH264 ? "secondary active" : "secondary";
+  updateOsdClock();
   renderTimeline();
 }
+
+video.addEventListener("timeupdate", updateOsdClock);
+video.addEventListener("seeked", updateOsdClock);
+video.addEventListener("play", updateOsdClock);
 
 video.addEventListener("error", () => {
   if (!state.compatH264 && state.segIdx >= 0) {
@@ -438,6 +482,11 @@ $("refreshBtn").onclick = () => { loadStatus(); if (state.cam) selectCamera(stat
 $("prevBtn").onclick = () => { if (state.segIdx > 0) playSegment(state.segIdx - 1, true); };
 $("nextBtn").onclick = () => { if (state.segIdx + 1 < state.segments.length) playSegment(state.segIdx + 1, true); };
 $("speedSelect").onchange = (e) => { video.playbackRate = parseFloat(e.target.value || "1"); };
+$("osdBtn").onclick = () => {
+  state.showOsd = !state.showOsd;
+  $("osdBtn").className = state.showOsd ? "secondary active" : "secondary";
+  updateOsdClock();
+};
 $("h264Btn").onclick = () => {
   state.compatH264 = !state.compatH264;
   if (state.segIdx >= 0) playSegment(state.segIdx, true);
@@ -446,6 +495,11 @@ $("dlBtn").onclick = () => {
   if (state.segIdx < 0) return;
   const seg = state.segments[state.segIdx];
   window.location.href = `/media/${encodeURIComponent(state.cam)}/${encodeURIComponent(state.day)}/${encodeURIComponent(seg.filename)}?download=1`;
+};
+$("dlStampBtn").onclick = () => {
+  if (state.segIdx < 0) return;
+  const seg = state.segments[state.segIdx];
+  window.location.href = `/api/download-stamped/${encodeURIComponent(state.cam)}/${encodeURIComponent(state.day)}/${encodeURIComponent(seg.filename)}`;
 };
 
 loadStatus().catch((err) => { $("localPill").textContent = "Erro ao carregar status: " + err.message; });
