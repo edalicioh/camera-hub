@@ -1,6 +1,7 @@
 # Secrets and local credentials (NEVER commit)
 secrets/*
 !secrets/README.md
+rclone.conf
 .env
 *.secret
 *.pass

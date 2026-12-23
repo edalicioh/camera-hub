@@ -35,6 +35,79 @@ services:
           memory: 256M
           cpus: "1.0"
 
+  camera-hub-dvr:
+    build:
+      context: .
+      dockerfile: Dockerfile.dvr
+    image: camera-hub-dvr:1.0.0
+    container_name: camera-hub-dvr
+    restart: unless-stopped
+    user: "1000:1000"
+    depends_on:
+      camera-hub:
+        condition: service_healthy
+    # LAN-only Web UI (never forward port 8580 on your router to the internet)
+    ports:
+      - "192.168.1.150:8580:8580/tcp"
+    volumes:
+      - /mnt/Storage/camera-hub-dvr:/recordings
+    environment:
+      - TZ=America/Sao_Paulo
+      - DVR_CAMERAS=fora|rtsp://camera-hub:8554/fora|noaudio,garagem|rtsp://camera-hub:8554/garagem|aac
+      - DVR_SEGMENT_SECONDS=300
+      - DVR_LOCAL_MAX_DAYS=3
+      - DVR_LOCAL_MAX_GB=32
+      - DVR_CLOUD_MAX_DAYS=15
+      - DVR_CLOUD_HTTP_URL=http://camera-hub-rclone:8081
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "1.0"
+
+  camera-hub-rclone:
+    image: rclone/rclone:1.76.1
+    container_name: camera-hub-rclone
+    restart: unless-stopped
+    user: "1000:1000"
+    depends_on:
+      camera-hub-dvr:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/usr/local/bin/rclone-sync.sh"]
+    # Zero host ports exposed; shares the single rclone config folder and reads /recordings read-only
+    volumes:
+      - /mnt/Storage/camera-hub-dvr:/recordings:ro
+      - /mnt/Storage/projetos/edalicio/rclone/config:/config/rclone
+      - ./scripts/rclone-sync.sh:/usr/local/bin/rclone-sync.sh:ro
+    environment:
+      - TZ=America/Sao_Paulo
+      - HOME=/config
+      - XDG_CONFIG_HOME=/config
+      - DVR_RCLONE_REMOTE=gdrive:camera-hub-dvr
+      - DVR_CLOUD_MAX_DAYS=15
+      - DVR_CLOUD_SYNC_INTERVAL=300
+      - DVR_CLOUD_BWLIMIT=2M
+      - DVR_CLOUD_MIN_AGE=6m
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          cpus: "0.5"
+
 secrets:
   fora_user:
     file: ./secrets/fora_user

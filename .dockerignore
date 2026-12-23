@@ -1,4 +1,5 @@
 secrets/
+rclone.conf
 .git/
 docs/
 README.md

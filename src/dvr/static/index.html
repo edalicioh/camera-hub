@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Camera Hub — DVR</title>
+<style>
+  :root {
+    --bg: #0f1318;
+    --panel: #171d26;
+    --panel-2: #1f2733;
+    --border: #2a3444;
+    --text: #e6edf5;
+    --muted: #8b9bb0;
+    --accent: #3b82f6;
+    --green: #22c55e;
+    --amber: #f59e0b;
+    --cloud: #38bdf8;
+    --danger: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.4;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 20px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { font-size: 1.1rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); display: inline-block; }
+  .dot.warn { background: var(--amber); }
+  .dot.off { background: var(--muted); }
+  .status-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 0.85rem; }
+  .pill {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 5px 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  main {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 16px;
+    display: grid;
+    gap: 16px;
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .btn-group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button, select {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 0.9rem;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  button:hover, select:hover { border-color: var(--accent); }
+  button.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.secondary { font-size: 0.84rem; padding: 6px 11px; }
+  .player-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .video-wrap {
+    background: #000;
+    position: relative;
+    aspect-ratio: 16 / 9;
+    max-height: 68vh;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+  .video-empty { color: var(--muted); font-size: 0.95rem; text-align: center; padding: 24px; }
+  .player-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    border-top: 1px solid var(--border);
+  }
+  .now-playing { font-size: 0.92rem; font-weight: 600; }
+  .now-sub { font-size: 0.8rem; color: var(--muted); }
+  .timeline-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+  }
+  .timeline-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+    font-size: 0.88rem;
+  }
+  .legend { display: flex; gap: 12px; font-size: 0.78rem; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  .timeline-track {
+    position: relative;
+    height: 44px;
+    background: #0b0e13;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    cursor: pointer;
+  }
+  .tl-seg {
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    border-radius: 2px;
+    min-width: 2px;
+    opacity: 0.88;
+  }
+  .tl-seg.local { background: var(--green); }
+  .tl-seg.both { background: var(--green); border-top: 2px solid var(--cloud); }
+  .tl-seg.cloud { background: var(--cloud); }
+  .tl-seg.active-rec { background: var(--amber); }
+  .tl-seg.selected { outline: 2px solid #fff; opacity: 1; z-index: 3; }
+  .timeline-ticks {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 5px;
+    font-size: 0.72rem;
+    color: var(--muted);
+  }
+  .segments-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+    gap: 8px;
+    margin-top: 14px;
+    max-height: 240px;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+  .seg-item {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 8px 10px;
+    cursor: pointer;
+    font-size: 0.82rem;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .seg-item:hover { border-color: var(--accent); }
+  .seg-item.selected { border-color: var(--accent); background: #24344d; }
+  .badge {
+    display: inline-block;
+    font-size: 0.68rem;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-weight: 600;
+    width: fit-content;
+  }
+  .b-local { background: rgba(34,197,94,0.18); color: #86efac; }
+  .b-cloud { background: rgba(56,189,248,0.18); color: #7dd3fc; }
+  .b-rec { background: rgba(245,158,11,0.22); color: #fcd34d; }
+  .progress-mini {
+    width: 72px;
+    height: 7px;
+    background: #0b0e13;
+    border-radius: 99px;
+    overflow: hidden;
+    display: inline-block;
+  }
+  .progress-mini > i { display: block; height: 100%; background: var(--accent); }
+  .notice { font-size: 0.8rem; color: var(--amber); margin-top: 6px; display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="dot" id="hdrDot"></span> Camera Hub DVR</div>
+  <div class="status-bar">
+    <div class="pill" id="localPill">Disco: carregando...</div>
+    <div class="pill" id="cloudPill">Google Drive: verificando...</div>
+  </div>
+</header>
+
+<main>
+  <section class="controls">
+    <div class="btn-group" id="camButtons"></div>
+    <div class="btn-group">
+      <label for="daySelect" style="font-size:0.85rem;color:var(--muted)">Data:</label>
+      <select id="daySelect"></select>
+      <button class="secondary" id="refreshBtn" title="Atualizar lista">Atualizar</button>
+    </div>
+  </section>
+
+  <section class="player-card">
+    <div class="video-wrap">
+      <video id="video" controls playsinline preload="metadata" style="display:none"></video>
+      <div class="video-empty" id="videoEmpty">Selecione um segmento na linha do tempo abaixo para assistir.</div>
+    </div>
+    <div class="player-bar">
+      <div>
+        <div class="now-playing" id="nowPlaying">Nenhum vídeo selecionado</div>
+        <div class="now-sub" id="nowSub">—</div>
+        <div class="notice" id="hevcNotice">Seu navegador não decodificou H.265 nativamente. Clique em "Modo Compatível (H.264)" ou baixe o MP4.</div>
+      </div>
+      <div class="btn-group">
+        <button class="secondary" id="prevBtn">◀ Anterior</button>
+        <button class="secondary" id="nextBtn">Próximo ▶</button>
+        <select id="speedSelect" class="secondary" title="Velocidade">
+          <option value="1">1x</option>
+          <option value="1.5">1.5x</option>
+          <option value="2">2x</option>
+          <option value="4">4x</option>
+        </select>
+        <button class="secondary" id="h264Btn" title="Transcodificar sob demanda para H.264">Modo H.264</button>
+        <button class="secondary" id="dlBtn">⬇ Baixar MP4</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="timeline-card">
+    <div class="timeline-head">
+      <strong id="tlTitle">Linha do tempo (24h)</strong>
+      <div class="legend">
+        <span><i class="swatch" style="background:var(--green)"></i> Local</span>
+        <span><i class="swatch" style="background:var(--cloud)"></i> Google Drive</span>
+        <span><i class="swatch" style="background:var(--amber)"></i> Gravando</span>
+      </div>
+    </div>
+    <div class="timeline-track" id="tlTrack"></div>
+    <div class="timeline-ticks">
+      <span>00:00</span><span>03:00</span><span>06:00</span><span>09:00</span>
+      <span>12:00</span><span>15:00</span><span>18:00</span><span>21:00</span><span>24:00</span>
+    </div>
+    <div class="segments-grid" id="segGrid"></div>
+  </section>
+</main>
+
+<script>
+const state = {
+  cameras: [],
+  cam: null,
+  day: null,
+  days: [],
+  segments: [],
+  segIdx: -1,
+  segSeconds: 300,
+  compatH264: false,
+};
+
+const $ = (id) => document.getElementById(id);
+const video = $("video");
+
+function fmtBytes(b) {
+  if (!b) return "Drive";
+  if (b < 1024 * 1024) return (b / 1024).toFixed(0) + " KB";
+  return (b / (1024 * 1024)).toFixed(1) + " MB";
+}
+
+async function fetchJSON(url) {
+  const r = await fetch(url, { cache: "no-store" });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+}
+
+async function loadStatus() {
+  const s = await fetchJSON("/api/status");
+  state.cameras = s.cameras || [];
+  state.segSeconds = s.segment_seconds || 300;
+
+  const pct = Math.min(100, Math.round((s.local.used_gb / s.local.max_gb) * 100));
+  $("localPill").innerHTML =
+    `Local (${s.local.max_days}d): <strong>${s.local.used_gb} / ${s.local.max_gb} GB</strong> ` +
+    `<span class="progress-mini"><i style="width:${pct}%"></i></span>`;
+
+  $("cloudPill").innerHTML = s.cloud.online
+    ? `<span class="dot" style="background:var(--cloud)"></span> Google Drive (${s.cloud.max_days}d): <strong>Conectado</strong>`
+    : `<span class="dot off"></span> Google Drive (${s.cloud.max_days}d): Aguardando rclone`;
+
+  const allRec = state.cameras.length > 0 && state.cameras.every((c) => c.state === "recording");
+  $("hdrDot").className = allRec ? "dot" : "dot warn";
+
+  renderCamButtons();
+  if (!state.cam && state.cameras.length > 0) {
+    await selectCamera(state.cameras[0].name);
+  }
+}
+
+function renderCamButtons() {
+  const wrap = $("camButtons");
+  wrap.innerHTML = "";
+  for (const c of state.cameras) {
+    const btn = document.createElement("button");
+    btn.className = c.name === state.cam ? "active" : "";
+    const dotCls = c.state === "recording" ? "dot" : "dot warn";
+    btn.innerHTML = `<span class="${dotCls}"></span> ${c.name.toUpperCase()}`;
+    btn.onclick = () => selectCamera(c.name);
+    wrap.appendChild(btn);
+  }
+}
+
+async function selectCamera(cam) {
+  state.cam = cam;
+  state.segIdx = -1;
+  renderCamButtons();
+  const d = await fetchJSON(`/api/days/${encodeURIComponent(cam)}`);
+  state.days = d.days || [];
+  const sel = $("daySelect");
+  sel.innerHTML = "";
+  if (state.days.length === 0) {
+    const opt = document.createElement("option");
+    opt.value = "";
+    opt.textContent = "Sem gravações ainda";
+    sel.appendChild(opt);
+    state.day = null;
+    state.segments = [];
+    renderTimeline();
+    return;
+  }
+  for (const item of state.days) {
+    const opt = document.createElement("option");
+    opt.value = item.day;
+    const tag = item.has_local && item.has_cloud ? "Local + Drive" : (item.has_local ? "Local" : "Drive");
+    opt.textContent = `${item.day} (${tag})`;
+    sel.appendChild(opt);
+  }
+  await selectDay(state.days[0].day);
+}
+
+async function selectDay(day) {
+  state.day = day;
+  $("daySelect").value = day;
+  const d = await fetchJSON(`/api/segments/${encodeURIComponent(state.cam)}/${encodeURIComponent(day)}`);
+  state.segments = d.segments || [];
+  state.segSeconds = d.segment_seconds || 300;
+  $("tlTitle").textContent = `Linha do tempo — ${state.cam.toUpperCase()} · ${day} (${state.segments.length} blocos)`;
+  renderTimeline();
+  if (state.segments.length > 0 && state.segIdx === -1) {
+    // Auto-select latest completed segment (or latest available)
+    let idx = state.segments.length - 1;
+    if (idx > 0 && state.segments[idx].is_active) idx -= 1;
+    playSegment(idx, false);
+  }
+}
+
+function renderTimeline() {
+  const track = $("tlTrack");
+  const grid = $("segGrid");
+  track.innerHTML = "";
+  grid.innerHTML = "";
+  const widthPct = Math.max(0.35, (state.segSeconds / 86400) * 100);
+
+  state.segments.forEach((seg, idx) => {
+    const el = document.createElement("div");
+    let cls = "tl-seg " + (seg.is_active ? "active-rec" : seg.source);
+    if (idx === state.segIdx) cls += " selected";
+    el.className = cls;
+    el.style.left = ((seg.start_sec / 86400) * 100).toFixed(4) + "%";
+    el.style.width = widthPct.toFixed(4) + "%";
+    el.title = `${seg.time} (${seg.source}${seg.is_active ? " · gravando" : ""})`;
+    el.onclick = (ev) => { ev.stopPropagation(); playSegment(idx, true); };
+    track.appendChild(el);
+
+    const card = document.createElement("div");
+    card.className = "seg-item" + (idx === state.segIdx ? " selected" : "");
+    const bCls = seg.is_active ? "b-rec" : (seg.source === "cloud" ? "b-cloud" : "b-local");
+    const bTxt = seg.is_active ? "Gravando" : (seg.source === "both" ? "Local + Drive" : (seg.source === "cloud" ? "Drive" : "Local"));
+    card.innerHTML = `<strong>${seg.time}</strong><span style="color:var(--muted)">${fmtBytes(seg.size_bytes)}</span><span class="badge ${bCls}">${bTxt}</span>`;
+    card.onclick = () => playSegment(idx, true);
+    grid.appendChild(card);
+  });
+}
+
+function playSegment(idx, autoplay) {
+  if (idx < 0 || idx >= state.segments.length) return;
+  state.segIdx = idx;
+  const seg = state.segments[idx];
+  $("hevcNotice").style.display = "none";
+  $("videoEmpty").style.display = "none";
+  video.style.display = "block";
+
+  const base = state.compatH264 ? "/api/play-h264" : "/media";
+  const url = `${base}/${encodeURIComponent(state.cam)}/${encodeURIComponent(state.day)}/${encodeURIComponent(seg.filename)}`;
+  video.src = url;
+  video.playbackRate = parseFloat($("speedSelect").value || "1");
+  if (autoplay) video.play().catch(() => {});
+
+  $("nowPlaying").textContent = `${state.cam.toUpperCase()} — ${state.day} às ${seg.time}`;
+  $("nowSub").textContent = `${seg.filename} · ${fmtBytes(seg.size_bytes)} · ${state.compatH264 ? "Transcode H.264" : "Original HEVC"}`;
+  $("h264Btn").className = state.compatH264 ? "secondary active" : "secondary";
+  renderTimeline();
+}
+
+video.addEventListener("error", () => {
+  if (!state.compatH264 && state.segIdx >= 0) {
+    $("hevcNotice").style.display = "block";
+  }
+});
+
+video.addEventListener("ended", () => {
+  if (state.segIdx >= 0 && state.segIdx + 1 < state.segments.length) {
+    playSegment(state.segIdx + 1, true);
+  }
+});
+
+$("daySelect").onchange = (e) => { if (e.target.value) { state.segIdx = -1; selectDay(e.target.value); } };
+$("refreshBtn").onclick = () => { loadStatus(); if (state.cam) selectCamera(state.cam); };
+$("prevBtn").onclick = () => { if (state.segIdx > 0) playSegment(state.segIdx - 1, true); };
+$("nextBtn").onclick = () => { if (state.segIdx + 1 < state.segments.length) playSegment(state.segIdx + 1, true); };
+$("speedSelect").onchange = (e) => { video.playbackRate = parseFloat(e.target.value || "1"); };
+$("h264Btn").onclick = () => {
+  state.compatH264 = !state.compatH264;
+  if (state.segIdx >= 0) playSegment(state.segIdx, true);
+};
+$("dlBtn").onclick = () => {
+  if (state.segIdx < 0) return;
+  const seg = state.segments[state.segIdx];
+  window.location.href = `/media/${encodeURIComponent(state.cam)}/${encodeURIComponent(state.day)}/${encodeURIComponent(seg.filename)}?download=1`;
+};
+
+loadStatus().catch((err) => { $("localPill").textContent = "Erro ao carregar status: " + err.message; });
+setInterval(() => loadStatus().catch(() => {}), 30000);
+</script>
+</body>
+</html>

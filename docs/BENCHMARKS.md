@@ -56,3 +56,19 @@ Measured on host `edalicio` (`192.168.1.150`, x86_64 Linux / CasaOS) streaming *
 | **Active streaming (native go2rtc, 0 extra processes)** | `2.33%` CPU · `19.96 MiB` RAM · `11` PIDs (`tini` + `go2rtc` only) |
 | **Idle after teardown (both cameras configured)** | `0.01%` CPU · `20.68 MiB` RAM · `0` orphans |
 | **Security check** | `secrets/garagem_{user,pass}` `0600` (gitignored), `0` credentials in `ps`, `docker logs`, or Git |
+
+## 6. Hybrid 24/7 DVR (`camera-hub-dvr:1.0.0` + `camera-hub-rclone:1.76.1`)
+
+Measured while recording **both `fora` and `garagem` continuously in HD** (`-c:v copy`, fMP4 `hvc1` 5-min segments) on Intel Core i3-3110M:
+
+| Container | CPU % (of 1 core) | RAM Usage | PIDs | Role |
+|---|---:|---:|---:|---|
+| `camera-hub` | `8.90%` | `35.08 MiB / 256 MiB` | `16` | `go2rtc` + `v380-stream` multiplexing both cameras |
+| `camera-hub-dvr` | `6.19%` | `64.76 MiB / 256 MiB` | `15` | 2x FFmpeg fMP4 recorders + FIFO retention + HTTP Web UI (`:8580`) |
+| `camera-hub-rclone` | `0.00%` | `0.56 MiB / 128 MiB` | `2` | Standby until `gdrive:` is configured in shared `rclone.conf` |
+| **Total (24/7 Dual-Cam DVR)** | **~`3.7%` host CPU** | **~`100.4 MiB`** | **33** | Zero video transcoding |
+
+- **fMP4 Crash Resilience (`SIGKILL` mid-recording):** Both interrupted `.mp4` segments remained 100% readable via `ffprobe` (`30.0s` and `35.7s`), and both FFmpeg workers auto-restarted in ~2s.
+- **Retention Unit Test:** Verified FIFO age deletion (`> 3d`), empty date-dir pruning, GB quota enforcement, and active-file protection (`< 90s`).
+- **HTTP API & Security:** `GET /` (`200`), Byte-Range `Range: bytes=0-1023` (`206 Partial Content`), `?download=1` (`Content-Disposition: attachment`), path traversal blocked (`HTTP 400`), `0` credential leaks in container logs.
+- **Home Assistant Warm-Start Regression:** `fora` (`3.1s`) and `garagem` (`1.8s`) verified directly from `big-bear-home-assistant` while DVR recording was active.

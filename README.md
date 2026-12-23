@@ -61,14 +61,16 @@ camera-hub/
    docker compose up -d
    ```
 
-4. **Verify health and streams**:
+4. **Verify health, streams, and DVR**:
    ```bash
    docker ps --filter name=camera-hub
    curl -s http://127.0.0.1:1984/api/streams
+   curl -s http://192.168.1.150:8580/api/health
    ```
    - **Câmera Fora (V3-DP01, HEVC 1088x1080 @ 20fps):** `rtsp://127.0.0.1:8554/fora` · snapshot `http://127.0.0.1:1984/api/frame.jpeg?src=fora`
    - **Câmera Garagem (Yoosee/ONVIF, HEVC 1920x1080 @ 15fps + G.711 A-law):** `rtsp://127.0.0.1:8554/garagem` · snapshot `http://127.0.0.1:1984/api/frame.jpeg?src=garagem`
    - **Câmera Garagem SubStream (HEVC 640x360 @ 15fps):** `rtsp://127.0.0.1:8554/garagem_sub`
+   - **DVR Web UI (LAN — timeline 24h, player & download MP4):** `http://192.168.1.150:8580/`
    - **go2rtc Web UI (local):** `http://127.0.0.1:1984/`
 
 ## Adding More Cameras Later (Modular Design)
@@ -80,6 +82,7 @@ To add another camera (for example, a standard RTSP/ONVIF camera like Yoosee ove
 
 ## Documentation
 
+- [Hybrid DVR Guide (Local 3d + Google Drive 15d)](docs/DVR.md)
 - [V380/NV Protocol Notes](docs/PROTOCOL_V380.md)
 - [Troubleshooting Guide](docs/TROUBLESHOOTING.md)
 - [Benchmarks & Validation Report](docs/BENCHMARKS.md)
